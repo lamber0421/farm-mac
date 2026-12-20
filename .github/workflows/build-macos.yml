@@ -1,0 +1,88 @@
+name: Build macOS Pygame App
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: farm-mac
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pygame pyinstaller Pillow
+
+      - name: Create macOS app icon
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+
+          source = Image.open("LOGO/LOGO.jpg").convert("RGBA")
+          side = min(source.size)
+          left = (source.width - side) // 2
+          top = (source.height - side) // 2
+          square = source.crop((left, top, left + side, top + side))
+          iconset = Path("FarmStory.iconset")
+          iconset.mkdir()
+
+          for name, size in (
+              ("icon_16x16.png", 16),
+              ("icon_16x16@2x.png", 32),
+              ("icon_32x32.png", 32),
+              ("icon_32x32@2x.png", 64),
+              ("icon_128x128.png", 128),
+              ("icon_128x128@2x.png", 256),
+              ("icon_256x256.png", 256),
+              ("icon_256x256@2x.png", 512),
+              ("icon_512x512.png", 512),
+              ("icon_512x512@2x.png", 1024),
+          ):
+              square.resize((size, size), Image.Resampling.LANCZOS).save(iconset / name)
+          PY
+          iconutil -c icns FarmStory.iconset -o FarmStory.icns
+
+      - name: Build .app with PyInstaller
+        run: |
+          pyinstaller --noconfirm --clean --windowed --onedir \
+            --name "FarmStory" \
+            --icon "FarmStory.icns" \
+            --add-data "game_settings.json:." \
+            --add-data "LOGO:LOGO" \
+            --add-data "bgm:bgm" \
+            --add-data "fonts:fonts" \
+            --add-data "工具:工具" \
+            --add-data "走路:走路" \
+            --add-data "初始小屋:初始小屋" \
+            --add-data "耕地:耕地" \
+            --add-data "草地:草地" \
+            --add-data "貨幣:貨幣" \
+            --add-data "農作物:農作物" \
+            --add-data "樹:樹" \
+            --add-data "雜草:雜草" \
+            game_scene.py
+
+      - name: Zip .app bundle
+        run: |
+          cd dist
+          ditto -c -k --sequesterRsrc --keepParent "FarmStory.app" "../FarmStory-macOS.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: FarmStory-macOS
+          path: farm-mac/FarmStory-macOS.zip
